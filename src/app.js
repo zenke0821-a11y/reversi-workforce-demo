@@ -64,14 +64,13 @@ const seed = () => ({
   nextPhotoId: 4,
 });
 
-// ---- 言語切替（ワーカー画面：日本語 / やさしい日本語 / English） ----
+// ---- 言語切替（ワーカー画面：やさしい日本語 / English） ----
 // 表示の好みとしてブラウザにだけ保存し、スタッフ属性にはしません。
 const LANGS = [
-  { key: "ja", label: "日本語" },
   { key: "easy", label: "やさしい日本語" },
   { key: "en", label: "English" },
 ];
-let lang = "ja";
+let lang = "easy";
 try {
   const saved = localStorage.getItem("workforce-demo-lang");
   if (LANGS.some((l) => l.key === saved)) lang = saved;
@@ -101,7 +100,7 @@ const DICT = {
     yourRecords: "Your records", chooseName: "Choose your name", login: "Log in",
   },
 };
-const t = () => DICT[lang] || DICT.ja;
+const t = () => DICT[lang] || DICT.easy;
 function langSwitcher() {
   return `<div class="row" role="group" aria-label="Language / 言語">
     ${LANGS.map((l) => `<button class="chip" data-action="lang" data-value="${l.key}"
