@@ -41,10 +41,85 @@ const seed = () => ({
   advances: [
     { id: 1, staffId: 1, date: todayStr(-7), amount: 30000, daily: 5000, memo: "サンプル前借り", repaid: 10000 },
   ],
+  photoReports: [
+    {
+      id: 1, recordId: 1, staffId: 1, kind: "before", siteName: "サンプル現場A",
+      progress: 0, note: "作業前（サンプル）", capturedAt: `${todayStr(-1)} 08:05`,
+      reviewed: true, image: "",
+    },
+    {
+      id: 2, recordId: 1, staffId: 1, kind: "after", siteName: "サンプル現場A",
+      progress: 100, note: "搬入完了（サンプル）", capturedAt: `${todayStr(-1)} 16:50`,
+      reviewed: true, image: "",
+    },
+    {
+      id: 3, recordId: 2, staffId: 2, kind: "after", siteName: "サンプル清掃先B",
+      progress: 80, note: "残りは窓のみ（サンプル）", capturedAt: `${todayStr(-1)} 14:40`,
+      reviewed: false, image: "",
+    },
+  ],
   nextRecordId: 3,
   nextStaffId: 4,
   nextAdvanceId: 2,
+  nextPhotoId: 4,
 });
+
+// ---- 言語切替（ワーカー画面：日本語 / やさしい日本語 / English） ----
+// 表示の好みとしてブラウザにだけ保存し、スタッフ属性にはしません。
+const LANGS = [
+  { key: "ja", label: "日本語" },
+  { key: "easy", label: "やさしい日本語" },
+  { key: "en", label: "English" },
+];
+let lang = "ja";
+try {
+  const saved = localStorage.getItem("workforce-demo-lang");
+  if (LANGS.some((l) => l.key === saved)) lang = saved;
+} catch { /* ignore */ }
+const DICT = {
+  ja: {
+    logout: "ログアウト", tabPunch: "打刻・申請", tabStatement: "自分の明細",
+    clockIn: "出勤", breakStart: "休憩開始", breakEnd: "休憩終了", clockOut: "退勤",
+    working: "勤務中", onBreak: "休憩中", finished: "本日は退勤済み", notStarted: "未出勤",
+    photoReports: "写真報告", before: "ビフォー", after: "アフター",
+    yourRecords: "あなたの記録", chooseName: "名前を選んでください", login: "ログイン",
+  },
+  easy: {
+    logout: "おわる（ログアウト）", tabPunch: "しごとの じかん", tabStatement: "わたしの おかね",
+    clockIn: "しごと はじめる", breakStart: "やすむ", breakEnd: "しごと つづける",
+    clockOut: "しごと おわる", working: "しごとちゅう", onBreak: "やすみちゅう",
+    finished: "きょうの しごとは おわりました", notStarted: "まだ はじめていません",
+    photoReports: "しゃしん ほうこく", before: "まえ（ビフォー）", after: "あと（アフター）",
+    yourRecords: "あなたの きろく", chooseName: "なまえを えらんでください", login: "はいる",
+  },
+  en: {
+    logout: "Log out", tabPunch: "Clock in / Apply", tabStatement: "My statement",
+    clockIn: "Clock in", breakStart: "Start break", breakEnd: "End break",
+    clockOut: "Clock out", working: "Working", onBreak: "On break",
+    finished: "Finished for today", notStarted: "Not clocked in",
+    photoReports: "Photo reports", before: "Before", after: "After",
+    yourRecords: "Your records", chooseName: "Choose your name", login: "Log in",
+  },
+};
+const t = () => DICT[lang] || DICT.ja;
+function langSwitcher() {
+  return `<div class="row" role="group" aria-label="Language / 言語">
+    ${LANGS.map((l) => `<button class="chip" data-action="lang" data-value="${l.key}"
+      aria-pressed="${lang === l.key}">${l.label}</button>`).join("")}
+  </div>`;
+}
+// サンプル写真は外部画像を使わず、SVGプレースホルダーを生成します。
+function samplePhoto(report) {
+  if (report.image) return report.image;
+  const label = report.kind === "before" ? "BEFORE" : "AFTER";
+  const color = report.kind === "before" ? "#5b6b7f" : "#177245";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">`
+    + `<rect width="640" height="360" fill="${color}"/>`
+    + `<text x="320" y="170" font-size="44" font-weight="bold" fill="#ffffff" text-anchor="middle">${label}</text>`
+    + `<text x="320" y="220" font-size="24" fill="#ffffff" text-anchor="middle">${esc(report.siteName)} ${report.progress}%</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+const photosOf = (recordId) => (db.photoReports || []).filter((p) => p.recordId === recordId);
 
 function todayStr(offsetDays = 0) {
   const d = new Date();
@@ -63,6 +138,11 @@ try {
   db = JSON.parse(localStorage.getItem("workforce-demo") || "null") || seed();
 } catch {
   db = seed();
+}
+if (!Array.isArray(db.photoReports)) {
+  const fresh = seed();
+  db.photoReports = fresh.photoReports;
+  db.nextPhotoId = fresh.nextPhotoId;
 }
 function save() {
   try { localStorage.setItem("workforce-demo", JSON.stringify(db)); } catch { /* ignore */ }
@@ -145,10 +225,70 @@ function recordCard(r, isAdmin) {
         <button data-action="reject" data-id="${r.id}">差し戻し</button>` : ""}
       ${(isAdmin || r.status !== "approved")
         ? `<button data-action="edit" data-id="${r.id}">修正</button>` : ""}
+      <button data-action="toggle-photos" data-id="${r.id}"
+        aria-expanded="${view.photoRecordId === r.id}">
+        ${t().photoReports}${photosOf(r.id).length ? ` ${photosOf(r.id).length}件` : ""}
+        ${isAdmin && photosOf(r.id).some((p) => !p.reviewed) ? " ●" : ""}</button>
       ${(isAdmin || r.status !== "approved")
         ? `<button data-action="delete" data-id="${r.id}">取消</button>` : ""}
     </div>
+    ${view.photoRecordId === r.id ? photoPanel(r, isAdmin) : ""}
   </li>`;
+}
+
+function photoPanel(r, isAdmin) {
+  const rows = photosOf(r.id);
+  const canModify = isAdmin || r.status !== "approved";
+  return `
+  <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px">
+    ${rows.length === 0 ? `<p class="dim">写真報告はまだありません。</p>` : ""}
+    <ul class="plain">
+      ${rows.map((p) => `
+        <li style="display:flex;gap:12px;margin-bottom:12px">
+          <img src="${samplePhoto(p)}" alt="${esc(p.siteName)} ${p.kind === "before" ? t().before : t().after}"
+            style="width:96px;height:96px;object-fit:cover;border-radius:10px">
+          <div style="flex:1;font-size:14px">
+            <strong>${p.kind === "before" ? t().before : t().after}
+              ${p.siteName ? esc(p.siteName) : ""}</strong>
+            <span class="badge">${p.reviewed ? "確認済み" : "未確認"}</span>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+              <div style="flex:1;height:10px;background:var(--surface-alt,#e3e9f1);border-radius:999px;overflow:hidden">
+                <div style="height:100%;width:${p.progress}%;background:var(--good,#177245)"></div>
+              </div>
+              <strong class="num">${p.progress}%</strong>
+            </div>
+            ${p.note ? `<p style="margin:4px 0">${esc(p.note)}</p>` : ""}
+            <p class="dim num" style="margin:2px 0">撮影 ${esc(p.capturedAt)}</p>
+            <div class="row">
+              ${isAdmin && !p.reviewed
+                ? `<button class="good" data-action="photo-reviewed" data-id="${p.id}">確認済みにする</button>` : ""}
+              ${canModify
+                ? `<button data-action="photo-delete" data-id="${p.id}">削除</button>` : ""}
+            </div>
+          </div>
+        </li>`).join("")}
+    </ul>
+    <form data-form="photo" data-record="${r.id}" class="card" style="margin:0">
+      <strong>写真を追加する</strong>
+      <div class="grid2">
+        <div><label>種類</label>
+          <select name="kind">
+            <option value="before">${t().before}</option>
+            <option value="after" selected>${t().after}</option>
+          </select></div>
+        <div><label>進捗率（%）</label>
+          <input type="number" name="progress" min="0" max="100" required placeholder="0〜100"></div>
+      </div>
+      <label>現場名</label>
+      <input type="text" name="siteName" maxlength="80" value="${esc(r.memo)}" placeholder="例：サンプル現場">
+      <label>進捗メモ</label>
+      <input type="text" name="note" maxlength="500" placeholder="例：2階まで完了">
+      <label>写真を選ぶ（任意・デモではブラウザ内にのみ保存）</label>
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+      <p class="dim">位置情報は保存されません。実運用版では縮小・EXIF除去して保存します（JPEG/PNG/WebP、5MB以下）。</p>
+      <button type="submit" class="hot" style="width:100%">この写真を報告する</button>
+    </form>
+  </div>`;
 }
 
 function recordForm(member, initial, submitLabel) {
@@ -258,8 +398,11 @@ function shell(title, tabs, body) {
   app.innerHTML = `
     <header class="bar">
       <strong>${esc(title)}</strong>
-      <button data-action="logout">ログアウト</button>
+      <button data-action="logout">${session?.role === "worker" ? t().logout : "ログアウト"}</button>
     </header>
+    ${session?.role === "worker"
+      ? `<div style="display:flex;justify-content:flex-end;padding:8px 16px 0">${langSwitcher()}</div>`
+      : ""}
     <main>
       <nav class="tabs" aria-label="画面切り替え">
         ${tabs.map((t) => `
@@ -276,6 +419,7 @@ function renderLogin() {
   const mode = view.loginMode || "worker";
   app.innerHTML = `
   <main class="narrow">
+    <div style="display:flex;justify-content:flex-end">${langSwitcher()}</div>
     <h1>人工・日当計算ツール（デモ）</h1>
     <p class="dim">架空データによる公開デモです。管理者もワーカーも、
       この同じアプリでログインして使う想定です。</p>
@@ -289,7 +433,7 @@ function renderLogin() {
       ${view.error ? `<p class="error" role="alert">${esc(view.error)}</p>` : ""}
       ${mode === "worker" ? `
         <form data-form="login-worker">
-          <label>名前を選んでください</label>
+          <label>${t().chooseName}</label>
           <div class="row">
             ${db.staff.filter((s) => s.active).map((s) => `
               <button type="button" class="chip" data-action="pick-worker"
@@ -300,7 +444,7 @@ function renderLogin() {
           <input name="pin" inputmode="numeric" maxlength="6" required
             style="text-align:center;font-size:24px;letter-spacing:.5em" placeholder="••••••">
           <button type="submit" class="hot" style="width:100%;margin-top:16px;padding:16px">
-            ログイン</button>
+            ${t().login}</button>
         </form>` : `
         <form data-form="login-admin">
           <label>管理者ID（デモ：admin）</label>
@@ -358,8 +502,10 @@ function statementBody(rows, isAdmin) {
 }
 
 function renderAdmin() {
+  const unreviewedPhotos = (db.photoReports || []).filter((p) => !p.reviewed).length;
   const tabs = [
     { key: "today", label: "本日" }, { key: "entry", label: "稼働入力" },
+    { key: "photos", label: unreviewedPhotos ? `写真報告 (${unreviewedPhotos})` : "写真報告" },
     { key: "statement", label: "明細・集計" }, { key: "advances", label: "前借り" },
     { key: "settings", label: "設定" },
   ];
@@ -373,6 +519,23 @@ function renderAdmin() {
         <div class="big num">支給見込み ${yen(today.reduce((s, r) => s + amounts(r).net, 0))}</div>
         <div class="num" style="opacity:.8">${today.length}件${submitted.length ? `／承認待ち ${submitted.length}件` : ""}</div>
       </div>
+      <div class="grid3" style="margin-top:12px;text-align:center">
+        <div class="card" style="margin:0"><div class="big num">${db.records.filter((r) => r.status === "submitted").length}</div>
+          <div class="dim"><strong>承認待ち</strong></div></div>
+        <div class="card" style="margin:0"><div class="big num">0</div>
+          <div class="dim"><strong>シート未同期（モック）</strong></div></div>
+        <div class="card" style="margin:0"><div class="big num">${unreviewedPhotos}</div>
+          <div class="dim"><strong>写真未確認</strong></div></div>
+      </div>
+      ${(() => {
+        const noPin = db.staff.filter((x) => x.active && !x.pin);
+        const items = [];
+        if (noPin.length) items.push(`PIN未発行：${noPin.map((x) => esc(x.name)).join("、")}にPINを発行する（設定タブ）`);
+        if (unreviewedPhotos) items.push(`写真報告の未確認 ${unreviewedPhotos}件を見る（写真報告タブ）`);
+        return items.length ? `<section class="card" style="border-color:var(--hot)">
+          <strong>次にやること</strong>
+          <ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></section>` : "";
+      })()}
       <section class="card">
         <strong>スプレッドシート連携（モック）</strong>
         <p class="dim">実運用版では稼働記録が1件1行で連携専用シートへ自動反映されます。
@@ -417,6 +580,55 @@ function renderAdmin() {
       ${monthNav()}
       <h3>この月の記録（${monthRows.length}件）</h3>
       <ul class="plain">${[...monthRows].reverse().map((r) => recordCard(r, true)).join("")}</ul>`;
+  } else if (view.tab === "photos") {
+    const staffFilter = view.photoStaffId || null;
+    const siteQuery = (view.photoSite || "").trim();
+    const rows = (db.photoReports || [])
+      .filter((p) => (!staffFilter || p.staffId === staffFilter)
+        && (!siteQuery || p.siteName.includes(siteQuery)))
+      .slice().reverse();
+    body = `
+      <h2>写真報告・進捗管理</h2>
+      <p class="dim">撮影日時と現場名を保持しているので、SNS素材への転用にも使えます（位置情報は保存していません）。</p>
+      <form data-form="photo-filter">
+        <div class="grid2">
+          <div><label>ワーカー</label>
+            <select name="staffId">
+              <option value="">全員</option>
+              ${db.staff.map((x) => `<option value="${x.id}"
+                ${staffFilter === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}
+            </select></div>
+          <div><label>現場名で検索</label>
+            <input type="text" name="site" value="${esc(siteQuery)}" placeholder="例：サンプル現場"></div>
+        </div>
+        <button type="submit" style="margin-top:8px">絞り込む</button>
+      </form>
+      <p><strong class="num">${rows.length}件</strong>
+        ${rows.some((p) => !p.reviewed) ? `<span class="dim">（未確認 ${rows.filter((p) => !p.reviewed).length}件）</span>` : ""}</p>
+      ${rows.length === 0 ? `<p class="dim" style="text-align:center;padding:32px">条件に合う写真報告はまだありません。</p>` : ""}
+      <ul class="plain">
+        ${rows.map((p) => {
+          const record = db.records.find((r) => r.id === p.recordId);
+          return `<li class="record">
+            <img src="${samplePhoto(p)}" alt="${esc(p.siteName)} ${p.kind === "before" ? "ビフォー" : "アフター"}写真"
+              style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px">
+            <p style="margin:8px 0 2px"><strong>${p.kind === "before" ? "ビフォー" : "アフター"}
+              ${p.siteName ? esc(p.siteName) : ""}</strong>
+              <span class="badge">${p.reviewed ? "確認済み" : "未確認"}</span></p>
+            <p class="dim num" style="margin:2px 0">${record ? dateLabel(record.date) : ""}
+              ${esc(staffOf(p.staffId)?.name)}・撮影 ${esc(p.capturedAt)}</p>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+              <div style="flex:1;height:10px;background:var(--surface-alt,#e3e9f1);border-radius:999px;overflow:hidden">
+                <div style="height:100%;width:${p.progress}%;background:var(--good,#177245)"></div>
+              </div>
+              <strong class="num">${p.progress}%</strong>
+            </div>
+            ${p.note ? `<p style="margin:4px 0">${esc(p.note)}</p>` : ""}
+            ${!p.reviewed
+              ? `<button class="good" data-action="photo-reviewed" data-id="${p.id}">確認済みにする</button>` : ""}
+          </li>`;
+        }).join("")}
+      </ul>`;
   } else if (view.tab === "statement") {
     body = statementBody(db.records.filter((r) => r.date.startsWith(view.month)), true);
   } else if (view.tab === "advances") {
@@ -490,8 +702,8 @@ function renderAdmin() {
 function renderWorker() {
   const member = staffOf(session.staffId);
   const tabs = [
-    { key: "punch", label: "打刻・申請" },
-    { key: "statement", label: "自分の明細" },
+    { key: "punch", label: t().tabPunch },
+    { key: "statement", label: t().tabStatement },
   ];
   if (!tabs.some((t) => t.key === view.tab)) view.tab = "punch";
   let body = "";
@@ -512,19 +724,19 @@ function renderWorker() {
         <div style="opacity:.8">${esc(member.name)}（${STATUS_LABEL[member.status]}${
           member.status === "cleaning" ? `・時給${yen(member.hourlyRate)}` : "・日当制"}）</div>
         <div class="big">${current
-          ? (current.status === "on_break" ? "休憩中" : "勤務中")
-          : today.length ? "本日は退勤済み" : "未出勤"}</div>
+          ? (current.status === "on_break" ? t().onBreak : t().working)
+          : today.length ? t().finished : t().notStarted}</div>
         ${current ? `<div class="num" style="opacity:.9">開始 ${current.startTime}／
           休憩 ${minutesLabel(current.breakMinutes)}</div>` : ""}
       </div>
       <div class="row" style="margin-top:16px">
-        ${!current ? `<button class="hot punch" data-action="punch" data-value="clock_in">出勤</button>` : ""}
+        ${!current ? `<button class="hot punch" data-action="punch" data-value="clock_in">${t().clockIn}</button>` : ""}
         ${current?.status === "working" ? `
-          <button class="punch" data-action="punch" data-value="break_start">休憩開始</button>
-          <button class="hot punch" data-action="punch" data-value="clock_out">退勤</button>` : ""}
+          <button class="punch" data-action="punch" data-value="break_start">${t().breakStart}</button>
+          <button class="hot punch" data-action="punch" data-value="clock_out">${t().clockOut}</button>` : ""}
         ${current?.status === "on_break" ? `
-          <button class="primary punch" data-action="punch" data-value="break_end">休憩終了</button>
-          <button class="hot punch" data-action="punch" data-value="clock_out">退勤</button>` : ""}
+          <button class="primary punch" data-action="punch" data-value="break_end">${t().breakEnd}</button>
+          <button class="hot punch" data-action="punch" data-value="clock_out">${t().clockOut}</button>` : ""}
       </div>
       <p class="dim">退勤を押すと申請済みになり、管理者が承認します。</p>
       <button data-action="toggle-manual" style="width:100%">
@@ -536,7 +748,7 @@ function renderWorker() {
         <section class="card"><h2>${dateLabel(editing.date)} の記録を修正して再申請</h2>
           ${recordForm(member, editing, "修正して再申請する")}</section>` : ""}
       ${monthNav()}
-      <h3>あなたの記録（${monthRows.length}件）</h3>
+      <h3>${t().yourRecords}（${monthRows.length}件）</h3>
       <ul class="plain">${[...monthRows].reverse().map((r) => recordCard(r, false)).join("")}</ul>`;
   }
   shell(`${member.name}（${STATUS_LABEL[member.status]}）`, tabs, body);
@@ -549,6 +761,22 @@ document.addEventListener("click", (e) => {
   const { action, value, id } = btn.dataset;
   view.error = "";
   if (action === "login-mode") { view.loginMode = value; }
+  if (action === "lang") {
+    lang = value;
+    try { localStorage.setItem("workforce-demo-lang", lang); } catch { /* ignore */ }
+  }
+  if (action === "toggle-photos") {
+    view.photoRecordId = view.photoRecordId === Number(id) ? null : Number(id);
+  }
+  if (action === "photo-reviewed") {
+    const p = (db.photoReports || []).find((x) => x.id === Number(id));
+    if (p) { p.reviewed = true; save(); view.notice = "写真報告を確認済みにしました。"; }
+  }
+  if (action === "photo-delete") {
+    db.photoReports = (db.photoReports || []).filter((x) => x.id !== Number(id));
+    save();
+    view.notice = "写真報告を削除しました。";
+  }
   if (action === "pick-worker") { view.pickId = Number(id); }
   if (action === "logout") { session = null; view = { tab: "today", month: todayStr().slice(0, 7), notice: "", error: "" }; }
   if (action === "tab") { view.tab = value; view.notice = ""; view.editingId = null; }
@@ -569,9 +797,14 @@ document.addEventListener("click", (e) => {
   if (action === "mock-sync") { view.notice = "シート同期（モック）が完了しました。実送信はしていません。"; }
   if (action === "approve" || action === "reject" || action === "delete" || action === "edit") {
     const r = db.records.find((x) => x.id === Number(id));
-    if (r && action === "approve") { r.status = "approved"; view.notice = "承認しました（シート同期はモック）。"; }
+    if (r && action === "approve") {
+      r.status = "approved";
+      photosOf(r.id).forEach((p) => { p.reviewed = true; });
+      view.notice = "承認しました（シート同期はモック）。";
+    }
     if (r && action === "reject") {
       r.status = "rejected";
+      photosOf(r.id).forEach((p) => { p.reviewed = true; });
       r.rejectReason = "時刻を確認してください（デモ）";
       view.notice = "差し戻しました。";
     }
@@ -666,6 +899,48 @@ document.addEventListener("submit", (e) => {
     if (submitRecord(form, session.role === "admin")) {
       view.editingId = null;
       view.showManual = false;
+    }
+  }
+  if (kind === "photo-filter") {
+    view.photoStaffId = fd.get("staffId") ? Number(fd.get("staffId")) : null;
+    view.photoSite = String(fd.get("site") || "");
+  }
+  if (kind === "photo") {
+    const record = db.records.find((r) => r.id === Number(form.dataset.record));
+    const progress = Number(fd.get("progress"));
+    if (!record) view.error = "記録が見つかりません";
+    else if (!Number.isInteger(progress) || progress < 0 || progress > 100) {
+      view.error = "進捗率は0〜100で入力してください";
+    } else if (photosOf(record.id).length >= 12) {
+      view.error = "写真は1つの記録に12枚までです";
+    } else {
+      const file = form.querySelector("[name=photo]")?.files?.[0];
+      const addReport = (image) => {
+        db.photoReports.push({
+          id: db.nextPhotoId++, recordId: record.id, staffId: record.staffId,
+          kind: fd.get("kind"), siteName: String(fd.get("siteName") || "").trim(),
+          progress, note: String(fd.get("note") || "").trim(),
+          capturedAt: `${todayStr()} ${nowTime()}`,
+          reviewed: session.role === "admin", image,
+        });
+        save();
+        view.notice = "写真報告を追加しました（デモ：ブラウザ内にのみ保存）。";
+        render();
+      };
+      if (file && file.size > 0) {
+        if (file.size > 5 * 1024 * 1024) {
+          view.error = "写真は5MB以下にしてください";
+        } else {
+          const reader = new FileReader();
+          reader.onload = () => addReport(String(reader.result || ""));
+          reader.onerror = () => { view.error = "写真を読み込めませんでした"; render(); };
+          reader.readAsDataURL(file);
+          return; // 非同期で再描画する
+        }
+      } else {
+        addReport("");
+        return;
+      }
     }
   }
   if (kind === "advance") {
