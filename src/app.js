@@ -163,7 +163,7 @@ function laborMinutes(r) {
   const [sh, sm] = r.startTime.split(":").map(Number);
   const [eh, em] = r.endTime.split(":").map(Number);
   let span = eh * 60 + em - (sh * 60 + sm);
-  if (span <= 0) span += 24 * 60;
+  if (span < 0) span += 24 * 60;
   return span - (r.breakMinutes || 0);
 }
 function baseAmount(r) {
