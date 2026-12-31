@@ -64,13 +64,13 @@ const seed = () => ({
   nextPhotoId: 4,
 });
 
-// ---- 言語切替（ワーカー画面：やさしい日本語 / English） ----
+// ---- 言語切替（ワーカー画面：日本語 / English） ----
 // 表示の好みとしてブラウザにだけ保存し、スタッフ属性にはしません。
 const LANGS = [
-  { key: "easy", label: "やさしい日本語" },
+  { key: "ja", label: "日本語" },
   { key: "en", label: "English" },
 ];
-let lang = "easy";
+let lang = "ja";
 try {
   const saved = localStorage.getItem("workforce-demo-lang");
   if (LANGS.some((l) => l.key === saved)) lang = saved;
@@ -83,14 +83,6 @@ const DICT = {
     photoReports: "写真報告", before: "ビフォー", after: "アフター",
     yourRecords: "あなたの記録", chooseName: "名前を選んでください", login: "ログイン",
   },
-  easy: {
-    logout: "おわる（ログアウト）", tabPunch: "しごとの じかん", tabStatement: "わたしの おかね",
-    clockIn: "しごと はじめる", breakStart: "やすむ", breakEnd: "しごと つづける",
-    clockOut: "しごと おわる", working: "しごとちゅう", onBreak: "やすみちゅう",
-    finished: "きょうの しごとは おわりました", notStarted: "まだ はじめていません",
-    photoReports: "しゃしん ほうこく", before: "まえ（ビフォー）", after: "あと（アフター）",
-    yourRecords: "あなたの きろく", chooseName: "なまえを えらんでください", login: "はいる",
-  },
   en: {
     logout: "Log out", tabPunch: "Clock in / Apply", tabStatement: "My statement",
     clockIn: "Clock in", breakStart: "Start break", breakEnd: "End break",
@@ -100,7 +92,7 @@ const DICT = {
     yourRecords: "Your records", chooseName: "Choose your name", login: "Log in",
   },
 };
-const t = () => DICT[lang] || DICT.easy;
+const t = () => DICT[lang] || DICT.ja;
 function langSwitcher() {
   return `<div class="row" role="group" aria-label="Language / 言語">
     ${LANGS.map((l) => `<button class="chip" data-action="lang" data-value="${l.key}"
